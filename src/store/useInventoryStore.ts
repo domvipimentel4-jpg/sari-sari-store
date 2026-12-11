@@ -42,8 +42,6 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   sales: [],
   loaded: false,
 
-  // Fetch this account's data from Supabase.
-  // Saving is blocked until this finishes, so old data is never overwritten.
   load: async () => {
     set({ loaded: false });
     const [items, sales] = await Promise.all([
@@ -53,7 +51,6 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     set({ items, sales, loaded: true });
   },
 
-  // Call this on logout so the next account never sees old data.
   reset: () => set({ items: [], sales: [], loaded: false }),
 
   addItem: (data) => {

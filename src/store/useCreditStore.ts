@@ -7,7 +7,7 @@ export type HistoryEntry = {
   id: number;
   type: "utang" | "payment";
   amount: number;
-  at: string; // ISO date
+  at: string;
   note?: string;
 };
 
@@ -20,7 +20,7 @@ export type Customer = {
   avatarBg: string;
   tagBg: string;
   tagText: string;
-  history?: HistoryEntry[]; // older customers don't have this yet
+  history?: HistoryEntry[];
 };
 
 type CreditState = {
@@ -30,7 +30,7 @@ type CreditState = {
   load: () => Promise<void>;
   reset: () => void;
 
-  addCustomer: (name: string, balance: number) => void;
+  addCustomer: (name: string, balance: number, note?: string) => void;
   removeCustomer: (id: number) => void;
   recordPayment: (id: number, amount: number) => void;
   addUtang: (id: number, amount: number, note?: string) => void;
@@ -69,7 +69,7 @@ export const useCreditStore = create<CreditState>((set, get) => {
     // Call this on login/logout so the next account never sees old data.
     reset: () => set({ customers: [], loaded: false }),
 
-    addCustomer: (name, balance) => {
+    addCustomer: (name, balance, note) => {
       const now = new Date().toISOString();
       const history: HistoryEntry[] =
         balance > 0
@@ -79,7 +79,7 @@ export const useCreditStore = create<CreditState>((set, get) => {
                 type: "utang",
                 amount: balance,
                 at: now,
-                note: "Starting balance",
+                note: note?.trim() || "Starting balance",
               },
             ]
           : [];

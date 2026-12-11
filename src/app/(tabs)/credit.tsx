@@ -20,7 +20,7 @@ import {
   markLoadingShown,
   withMinimumLoading,
 } from "@/lib/loading";
-import { useCreditStore } from "@/store/useCreditStore";
+import { useCreditStore, type Customer } from "@/store/useCreditStore";
 
 type ActionKind = "pay" | "utang" | "delete";
 
@@ -35,6 +35,22 @@ function formatWhen(iso: string) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+function formatDay(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+// Builds the small line under the name from the real history dates
+function lastLine(c: Customer): string {
+  const latest = (c.history ?? []).slice(-1)[0];
+  // No history yet: a customer's id is the time it was created
+  if (!latest) return `Added ${formatDay(new Date(c.id).toISOString())}`;
+  const label = latest.type === "payment" ? "Last paid" : "Last credit";
+  return `${label} ${formatDay(latest.at)}`;
 }
 
 // Keeps only digits and one decimal point
@@ -96,7 +112,8 @@ export default function CreditScreen() {
     if (!v.name?.trim()) return "Enter the customer's name.";
     if (isNaN(balance) || balance < 0) return "Enter a valid balance.";
 
-    addCustomerToStore(v.name.trim(), balance);
+    // The note is optional: it describes what the customer took
+    addCustomerToStore(v.name.trim(), balance, v.note?.trim());
     return null;
   }
 
@@ -190,7 +207,7 @@ export default function CreditScreen() {
     if (action.type === "delete") dialogTitle = `Delete ${actionTarget.name}?`;
     else if (action.type === "pay")
       dialogTitle = `Payment from ${actionTarget.name}`;
-    else dialogTitle = `Add utang for ${actionTarget.name}`;
+    else dialogTitle = `Add credit for ${actionTarget.name}`;
   }
 
   let preview = "";
@@ -211,7 +228,8 @@ export default function CreditScreen() {
     <View style={styles.screen}>
       <AppHeader title="Credit Ledger" />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      {/* Fixed part: these stay in place while the customers scroll */}
+      <View style={styles.fixedTop}>
         <View style={styles.banner}>
           <View style={styles.bannerTop}>
             <View style={styles.pill}>
@@ -249,7 +267,14 @@ export default function CreditScreen() {
             onChangeText={setSearch}
           />
         </View>
+      </View>
 
+      {/* Only the customers scroll here */}
+      <ScrollView
+        style={styles.list}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {shown.length === 0 && (
           <Text style={styles.emptyText}>
             {customers.length === 0
@@ -272,7 +297,7 @@ export default function CreditScreen() {
                   <Text style={styles.name} numberOfLines={1}>
                     {c.name}
                   </Text>
-                  <Text style={styles.last}>{c.last}</Text>
+                  <Text style={styles.last}>{lastLine(c)}</Text>
                 </View>
                 <View
                   style={[
@@ -292,7 +317,7 @@ export default function CreditScreen() {
                       },
                     ]}
                   >
-                    {isPaid ? "Paid" : "Has Utang"}
+                    {isPaid ? "Paid" : "Has Balance"}
                   </Text>
                 </View>
               </View>
@@ -319,7 +344,7 @@ export default function CreditScreen() {
                   style={[styles.actionButton, styles.utangButton]}
                   onPress={() => openAction("utang", c.id)}
                 >
-                  <Text style={styles.actionText}>+ Add Utang</Text>
+                  <Text style={styles.actionText}>+ Add Credit</Text>
                 </Pressable>
               </View>
 
@@ -338,14 +363,6 @@ export default function CreditScreen() {
             </View>
           );
         })}
-
-        <View style={styles.tipCard}>
-          <Text style={styles.tipLabel}>TRUST & COMMUNITY</Text>
-          <Text style={styles.tipText}>
-            Send a friendly reminder before the weekend. A simple message
-            maintains good neighborhood trust!
-          </Text>
-        </View>
       </ScrollView>
 
       <Pressable style={styles.fab} onPress={() => setShowAdd(true)}>
@@ -354,7 +371,7 @@ export default function CreditScreen() {
 
       <AddModal
         visible={showAdd}
-        title="Add Customer (Utang)"
+        title="Add Customer (Credit)"
         onClose={() => setShowAdd(false)}
         onSubmit={addCustomer}
         fields={[
@@ -368,6 +385,11 @@ export default function CreditScreen() {
             label: "Starting Balance (₱)",
             placeholder: "e.g. 150 (or 0)",
             numeric: true,
+          },
+          {
+            key: "note",
+            label: "What did they take? (optional)",
+            placeholder: "e.g. 2 Coke, 1 noodles",
           },
         ]}
       />
@@ -465,7 +487,7 @@ export default function CreditScreen() {
                     ? "Delete"
                     : action?.type === "pay"
                       ? "Record Payment"
-                      : "Add Utang"}
+                      : "Add Credit"}
                 </Text>
               </Pressable>
             </View>
@@ -514,7 +536,7 @@ export default function CreditScreen() {
                   <View key={h.id} style={styles.historyRow}>
                     <View style={styles.historyLeft}>
                       <Text style={styles.historyType}>
-                        {h.type === "payment" ? "Payment" : "Utang added"}
+                        {h.type === "payment" ? "Payment" : "Credit added"}
                       </Text>
                       <Text style={styles.historyDate}>
                         {formatWhen(h.at)}
@@ -558,6 +580,14 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Brand.background,
+  },
+  fixedTop: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    gap: Spacing.three,
+  },
+  list: {
+    flex: 1,
   },
   content: {
     padding: Spacing.three,
@@ -805,21 +835,6 @@ const styles = StyleSheet.create({
     flex: 0,
     flexShrink: 0,
     marginTop: Spacing.three,
-  },
-  tipCard: {
-    backgroundColor: Brand.inputBg,
-    borderRadius: 16,
-    padding: Spacing.three,
-  },
-  tipLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: Brand.primary,
-    marginBottom: Spacing.one,
-  },
-  tipText: {
-    fontSize: 12,
-    color: Brand.text,
   },
   fab: {
     position: "absolute",

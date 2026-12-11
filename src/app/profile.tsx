@@ -1,6 +1,15 @@
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import * as ImagePicker from "expo-image-picker";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import AppHeader from "@/components/app-header";
 import EditModal, { ModalField } from "@/components/edit-modal";
@@ -15,6 +24,7 @@ import {
   withMinimumLoading,
 } from "@/lib/loading";
 import { getProfileData, ProfileData } from "@/lib/profile-stats";
+import { useProfileStore } from "@/store/useProfileStore";
 
 type EditKind = "name" | "owner" | "address" | "hours" | "pin" | null;
 
@@ -111,11 +121,17 @@ function formatMobile(mobile: string) {
 }
 
 export default function ProfileScreen() {
+  // Profile photo from Zustand (saved to Supabase for this account)
+  const photo = useProfileStore((s) => s.photo);
+  const loadPhoto = useProfileStore((s) => s.load);
+  const setPhoto = useProfileStore((s) => s.setPhoto);
+
   const [data, setData] = useState<ProfileData | null>(cachedData);
   const [ready, setReady] = useState(() => hasShownLoading("profile"));
   const [editing, setEditing] = useState<EditKind>(null);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(new Date());
+  const [pickingPhoto, setPickingPhoto] = useState(false);
 
   function reload() {
     loadProfile().then(setData);
@@ -128,7 +144,10 @@ export default function ProfileScreen() {
       let active = true;
       setNow(new Date());
 
-      const work = loadProfile();
+      // Load the profile numbers and the profile photo at the same time
+      const work = Promise.all([loadProfile(), loadPhoto()]).then(
+        ([result]) => result,
+      );
       const request = hasShownLoading("profile")
         ? work
         : withMinimumLoading(work);
@@ -143,7 +162,7 @@ export default function ProfileScreen() {
       return () => {
         active = false;
       };
-    }, []),
+    }, [loadPhoto]),
   );
 
   // Check the time every 30 seconds so Open / Closed updates on its own
@@ -155,6 +174,44 @@ export default function ProfileScreen() {
   function showNotice(message: string) {
     setNotice(message);
     setTimeout(() => setNotice(""), 3000);
+  }
+
+  // Open the gallery, crop to a square, shrink it, then save it
+  async function pickPhoto() {
+    if (pickingPhoto) return;
+    setPickingPhoto(true);
+
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 1,
+      });
+      if (picked.canceled) return;
+
+      // Shrink the photo so it stays small when it is saved
+      const context = ImageManipulator.manipulate(picked.assets[0].uri);
+      context.resize({ width: 256 });
+      const image = await context.renderAsync();
+      const saved = await image.saveAsync({
+        format: SaveFormat.JPEG,
+        compress: 0.7,
+        base64: true,
+      });
+
+      if (!saved.base64) {
+        showNotice("Could not read that photo.");
+        return;
+      }
+
+      setPhoto(`data:image/jpeg;base64,${saved.base64}`);
+      showNotice("Profile photo updated.");
+    } catch {
+      showNotice("Could not update the photo. Try again.");
+    } finally {
+      setPickingPhoto(false);
+    }
   }
 
   async function handleLogout() {
@@ -328,11 +385,25 @@ export default function ProfileScreen() {
 
         <View style={styles.card}>
           <View style={styles.storeTop}>
-            <View style={styles.storeAvatar}>
-              <Text style={styles.storeAvatarText}>
-                {storeName.charAt(0).toUpperCase()}
-              </Text>
-            </View>
+            {/* Tap the picture to choose a new photo */}
+            <Pressable style={styles.avatarWrap} onPress={pickPhoto}>
+              <View style={styles.storeAvatar}>
+                {photo ? (
+                  <Image
+                    source={{ uri: photo }}
+                    style={styles.storeAvatarImage}
+                  />
+                ) : (
+                  <Text style={styles.storeAvatarText}>
+                    {storeName.charAt(0).toUpperCase()}
+                  </Text>
+                )}
+              </View>
+              <View style={styles.cameraBadge}>
+                <Text style={styles.cameraBadgeText}>📷</Text>
+              </View>
+            </Pressable>
+
             <View style={styles.storeInfo}>
               <Text style={styles.storeName}>{storeName}</Text>
               {ownerName ? <Text style={styles.owner}>{ownerName}</Text> : null}
@@ -388,7 +459,7 @@ export default function ProfileScreen() {
             }
           />
           <Stat
-            label="Active Utang"
+            label="Active Credit"
             value={peso(activeUtang)}
             note={
               utangCustomers === 0
@@ -492,6 +563,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: Spacing.three,
   },
+  avatarWrap: {
+    width: 64,
+    height: 64,
+  },
   storeAvatar: {
     width: 64,
     height: 64,
@@ -499,11 +574,32 @@ const styles = StyleSheet.create({
     backgroundColor: Brand.inputBg,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  storeAvatarImage: {
+    width: 64,
+    height: 64,
   },
   storeAvatarText: {
     fontSize: 26,
     fontWeight: "700",
     color: Brand.primary,
+  },
+  cameraBadge: {
+    position: "absolute",
+    right: -6,
+    bottom: -6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Brand.primary,
+    borderWidth: 2,
+    borderColor: Brand.card,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cameraBadgeText: {
+    fontSize: 11,
   },
   storeInfo: {
     flex: 1,

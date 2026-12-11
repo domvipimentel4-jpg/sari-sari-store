@@ -1,5 +1,6 @@
 import { useCreditStore } from "@/store/useCreditStore";
 import { useInventoryStore } from "@/store/useInventoryStore";
+import { useProfileStore } from "@/store/useProfileStore";
 
 import { supabase } from "./supabase";
 
@@ -26,9 +27,19 @@ function toPassword(pin: string) {
 function resetStores() {
   useInventoryStore.getState().reset();
   useCreditStore.getState().reset();
+  useProfileStore.getState().reset();
 }
 
 export async function registerStore(account: Account & { pin: string }) {
+  // A Philippine mobile number after +63 is 10 digits and starts with 9
+  if (!/^9\d{9}$/.test(account.mobile)) {
+    return {
+      ok: false,
+      message:
+        "Enter a valid mobile number: 10 digits starting with 9 (e.g. 917 123 4567).",
+    };
+  }
+
   const { error } = await supabase.auth.signUp({
     email: toEmail(account.mobile),
     password: toPassword(account.pin),

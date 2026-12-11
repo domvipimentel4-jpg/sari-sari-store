@@ -1,8 +1,10 @@
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Brand, Spacing } from "@/constants/theme";
+import { useProfileStore } from "@/store/useProfileStore";
 
 type Props = {
   title: string;
@@ -11,6 +13,15 @@ type Props = {
 
 export default function AppHeader({ title, showBack = false }: Props) {
   const insets = useSafeAreaInsets();
+
+  // The profile photo comes from Zustand, so it matches the Profile screen
+  const photo = useProfileStore((s) => s.photo);
+  const loadPhoto = useProfileStore((s) => s.load);
+
+  // Load the photo once when this header appears, if it isn't loaded yet
+  useEffect(() => {
+    if (!useProfileStore.getState().loaded) loadPhoto();
+  }, [loadPhoto]);
 
   function goBack() {
     if (router.canGoBack()) {
@@ -39,8 +50,14 @@ export default function AppHeader({ title, showBack = false }: Props) {
           onPress={() => router.push("/profile")}
           style={styles.avatar}
         >
-          <View style={styles.iconHead} />
-          <View style={styles.iconBody} />
+          {photo ? (
+            <Image source={{ uri: photo }} style={styles.avatarImage} />
+          ) : (
+            <>
+              <View style={styles.iconHead} />
+              <View style={styles.iconBody} />
+            </>
+          )}
         </Pressable>
       )}
     </View>
@@ -92,6 +109,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
+    overflow: "hidden",
+  },
+  avatarImage: {
+    width: 36,
+    height: 36,
   },
   iconHead: {
     width: 9,

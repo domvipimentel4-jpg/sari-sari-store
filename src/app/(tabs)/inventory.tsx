@@ -183,7 +183,8 @@ export default function InventoryScreen() {
     <View style={styles.screen}>
       <AppHeader title="Inventory" />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      {/* Fixed part: these stay in place while the products scroll */}
+      <View style={styles.fixedTop}>
         <View style={styles.banner}>
           <View style={styles.bannerTop}>
             <View style={styles.openPill}>
@@ -218,6 +219,7 @@ export default function InventoryScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipRow}
+          style={styles.chipScroll}
         >
           {categories.map((name) => (
             <Pressable
@@ -236,7 +238,14 @@ export default function InventoryScreen() {
             </Pressable>
           ))}
         </ScrollView>
+      </View>
 
+      {/* Only the products scroll here */}
+      <ScrollView
+        style={styles.list}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {shown.length === 0 && (
           <Text style={styles.emptyText}>
             {items.length === 0
@@ -411,6 +420,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Brand.background,
   },
+  fixedTop: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    gap: Spacing.three,
+  },
+  list: {
+    flex: 1,
+  },
   content: {
     padding: Spacing.three,
     paddingBottom: 100,
@@ -483,6 +500,9 @@ const styles = StyleSheet.create({
   searchInput: {
     fontSize: 14,
     color: Brand.text,
+  },
+  chipScroll: {
+    flexGrow: 0,
   },
   chipRow: {
     gap: Spacing.two,

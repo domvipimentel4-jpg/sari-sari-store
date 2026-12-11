@@ -21,6 +21,14 @@ import {
 
 type Tab = "login" | "register";
 
+// A Philippine mobile number after +63 is 10 digits and starts with 9.
+// This keeps only digits, drops leading zeros (0917... becomes 917...),
+// and ignores a first digit that is not 9.
+function cleanMobile(text: string) {
+  const digits = text.replace(/\D/g, "").replace(/^0+/, "");
+  return digits.startsWith("9") ? digits : "";
+}
+
 export default function LoginScreen() {
   const [activeTab, setActiveTab] = useState<Tab>("login");
 
@@ -103,8 +111,11 @@ export default function LoginScreen() {
       setError("Enter your store address.");
       return;
     }
-    if (regMobile.length !== 10) {
-      setError("Enter a valid 10-digit mobile number.");
+    // Exactly 10 digits, and the first digit must be 9
+    if (!/^9\d{9}$/.test(regMobile)) {
+      setError(
+        "Enter a valid mobile number: 10 digits starting with 9 (e.g. 917 123 4567).",
+      );
       return;
     }
     if (regPin.length !== 4) {
@@ -152,9 +163,7 @@ export default function LoginScreen() {
         style={styles.logo}
       />
       <Text style={styles.title}>Sari-sari Store</Text>
-      <Text style={styles.subtitle}>
-        Store Inventory & Customer Credit Ledger
-      </Text>
+      <Text style={styles.subtitle}>Inventory & Customer Credit Ledger</Text>
 
       <View style={styles.card}>
         <View style={styles.tabRow}>
@@ -245,8 +254,9 @@ export default function LoginScreen() {
               >
                 {rememberDevice && <Text style={styles.checkmark}>✓</Text>}
               </View>
-              <Text style={styles.checkboxLabel}>Remember this device</Text>
-              <Text style={styles.linkText}>Secure</Text>
+              <Text style={styles.checkboxLabel}>
+                Remember my mobile number
+              </Text>
             </Pressable>
 
             <Pressable style={styles.loginButton} onPress={handleLogin}>
@@ -306,7 +316,7 @@ export default function LoginScreen() {
                 keyboardType="number-pad"
                 maxLength={10}
                 value={regMobile}
-                onChangeText={(t) => setRegMobile(t.replace(/\D/g, ""))}
+                onChangeText={(t) => setRegMobile(cleanMobile(t))}
               />
             </View>
 

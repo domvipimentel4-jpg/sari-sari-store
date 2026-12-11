@@ -1,6 +1,13 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import AppHeader from "@/components/app-header";
 import LoadingScreen from "@/components/loading-screen";
@@ -8,14 +15,15 @@ import { Brand, Spacing } from "@/constants/theme";
 import { Account, getCurrentAccount } from "@/lib/auth";
 import { peso } from "@/lib/format";
 import {
-    hasShownLoading,
-    markLoadingShown,
-    withMinimumLoading,
+  hasShownLoading,
+  markLoadingShown,
+  withMinimumLoading,
 } from "@/lib/loading";
 import { useCreditStore } from "@/store/useCreditStore";
 import { useInventoryStore } from "@/store/useInventoryStore";
 
 const LOW_STOCK = 8;
+const PREVIEW_COUNT = 3; // rows shown on the card before "View all"
 
 // Turns a time like "6:00 AM" into minutes since midnight (360).
 // Returns null if the text can't be read.
@@ -68,6 +76,51 @@ function Stat({
   );
 }
 
+// One row in the Low Stock list
+function LowRow({
+  name,
+  stock,
+  border,
+}: {
+  name: string;
+  stock: number;
+  border: boolean;
+}) {
+  return (
+    <View style={[styles.row, border && styles.rowBorder]}>
+      <Text style={styles.rowName} numberOfLines={1}>
+        {name}
+      </Text>
+      <Text style={[styles.rowValue, stock === 0 && styles.rowValueOut]}>
+        {stock === 0 ? "Out of stock" : `${stock} left`}
+      </Text>
+    </View>
+  );
+}
+
+// One row in the Who Owes You list
+function OwingRow({
+  name,
+  balance,
+  border,
+}: {
+  name: string;
+  balance: number;
+  border: boolean;
+}) {
+  return (
+    <View style={[styles.row, border && styles.rowBorder]}>
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+      </View>
+      <Text style={styles.rowName} numberOfLines={1}>
+        {name}
+      </Text>
+      <Text style={styles.rowValueDanger}>{peso(balance)}</Text>
+    </View>
+  );
+}
+
 export default function DashboardScreen() {
   // Shared state from Zustand: the same data the Inventory and Credit screens change
   const items = useInventoryStore((s) => s.items);
@@ -79,6 +132,10 @@ export default function DashboardScreen() {
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(new Date());
+
+  // "View all" popups
+  const [showLow, setShowLow] = useState(false);
+  const [showOwing, setShowOwing] = useState(false);
 
   // Reload every time this screen opens, so the numbers are always current.
   // The first time, the loading screen stays for at least 5 seconds.
@@ -135,10 +192,12 @@ export default function DashboardScreen() {
   const todaySales = sales.filter((s) => s.date === today);
   const salesToday = todaySales.reduce((sum, s) => sum + s.amount, 0);
 
-  // Utang (comes from the credit store)
-  const owing = customers.filter((c) => c.balance > 0);
+  // Utang (comes from the credit store), biggest balance first
+  const owing = customers
+    .filter((c) => c.balance > 0)
+    .sort((a, b) => b.balance - a.balance);
   const activeUtang = owing.reduce((sum, c) => sum + c.balance, 0);
-  const topOwing = [...owing].sort((a, b) => b.balance - a.balance).slice(0, 3);
+  const owingPreview = owing.slice(0, PREVIEW_COUNT);
 
   // Payments received today (comes from the credit store)
   const paidToday = customers
@@ -148,13 +207,13 @@ export default function DashboardScreen() {
     )
     .reduce((sum, h) => sum + h.amount, 0);
 
-  // Stock (comes from the inventory store)
+  // Stock (comes from the inventory store), lowest stock first
   const totalUnits = items.reduce((sum, i) => sum + i.stock, 0);
   const stockValue = items.reduce((sum, i) => sum + i.stock * i.price, 0);
   const lowList = items
     .filter((i) => i.stock <= LOW_STOCK)
     .sort((a, b) => a.stock - b.stock);
-  const lowShown = lowList.slice(0, 5);
+  const lowPreview = lowList.slice(0, PREVIEW_COUNT);
 
   return (
     <View style={styles.screen}>
@@ -192,7 +251,7 @@ export default function DashboardScreen() {
             }
           />
           <Stat
-            label="Active Utang"
+            label="Active Credit"
             value={peso(activeUtang)}
             note={
               owing.length === 0
@@ -206,7 +265,7 @@ export default function DashboardScreen() {
           <Stat
             label="Paid Today"
             value={peso(paidToday)}
-            note="Utang payments received"
+            note="Credit payments received"
           />
           <Stat
             label="Stock Value"
@@ -215,6 +274,7 @@ export default function DashboardScreen() {
           />
         </View>
 
+        {/* Low Stock card: preview only, full list opens in a popup */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardTitle}>Low Stock</Text>
@@ -222,6 +282,15 @@ export default function DashboardScreen() {
               <View style={styles.countBadge}>
                 <Text style={styles.countBadgeText}>{lowList.length}</Text>
               </View>
+            ) : null}
+            {lowList.length > 0 ? (
+              <Pressable
+                style={styles.viewAll}
+                onPress={() => setShowLow(true)}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllText}>View all</Text>
+              </Pressable>
             ) : null}
           </View>
 
@@ -232,65 +301,151 @@ export default function DashboardScreen() {
           ) : lowList.length === 0 ? (
             <Text style={styles.okText}>All items are well stocked.</Text>
           ) : (
-            <>
-              {lowShown.map((item, index) => (
-                <View
-                  key={item.id}
-                  style={[
-                    styles.row,
-                    index < lowShown.length - 1 && styles.rowBorder,
-                  ]}
-                >
-                  <Text style={styles.rowName} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.rowValue,
-                      item.stock === 0 && styles.rowValueOut,
-                    ]}
-                  >
-                    {item.stock === 0 ? "Out of stock" : `${item.stock} left`}
-                  </Text>
-                </View>
-              ))}
-              {lowList.length > lowShown.length ? (
-                <Text style={styles.moreText}>
-                  + {lowList.length - lowShown.length} more
-                </Text>
-              ) : null}
-            </>
+            lowPreview.map((item, index) => (
+              <LowRow
+                key={item.id}
+                name={item.name}
+                stock={item.stock}
+                border={index < lowPreview.length - 1}
+              />
+            ))
           )}
         </View>
 
+        {/* Who Owes You card: preview only, full list opens in a popup */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Who Owes You</Text>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Who Owes You</Text>
+            {owing.length > 0 ? (
+              <View style={styles.countBadge}>
+                <Text style={styles.countBadgeText}>{owing.length}</Text>
+              </View>
+            ) : null}
+            {owing.length > 0 ? (
+              <Pressable
+                style={styles.viewAll}
+                onPress={() => setShowOwing(true)}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllText}>View all</Text>
+              </Pressable>
+            ) : null}
+          </View>
 
-          {topOwing.length === 0 ? (
+          {owing.length === 0 ? (
             <Text style={styles.okText}>Nobody owes you right now.</Text>
           ) : (
-            topOwing.map((c, index) => (
-              <View
+            owingPreview.map((c, index) => (
+              <OwingRow
                 key={c.id}
-                style={[
-                  styles.row,
-                  index < topOwing.length - 1 && styles.rowBorder,
-                ]}
-              >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
-                    {c.name.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <Text style={styles.rowName} numberOfLines={1}>
-                  {c.name}
-                </Text>
-                <Text style={styles.rowValueDanger}>{peso(c.balance)}</Text>
-              </View>
+                name={c.name}
+                balance={c.balance}
+                border={index < owingPreview.length - 1}
+              />
             ))
           )}
         </View>
       </ScrollView>
+
+      {/* Low Stock: full list (scrolls after 5 rows) */}
+      <Modal
+        visible={showLow}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowLow(false)}
+      >
+        <View style={styles.overlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowLow(false)}
+          />
+          <View style={styles.dialog}>
+            <View style={styles.dialogHeader}>
+              <Text style={styles.dialogTitle} numberOfLines={1}>
+                Low Stock ({lowList.length})
+              </Text>
+            </View>
+
+            <ScrollView
+              style={styles.dialogScroll}
+              contentContainerStyle={styles.dialogList}
+              showsVerticalScrollIndicator
+              persistentScrollbar
+            >
+              {lowList.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  All items are well stocked.
+                </Text>
+              ) : (
+                lowList.map((item, index) => (
+                  <LowRow
+                    key={item.id}
+                    name={item.name}
+                    stock={item.stock}
+                    border={index < lowList.length - 1}
+                  />
+                ))
+              )}
+            </ScrollView>
+
+            <Pressable
+              style={styles.closeButton}
+              onPress={() => setShowLow(false)}
+            >
+              <Text style={styles.closeButtonText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Who Owes You: full list (scrolls after 5 rows) */}
+      <Modal
+        visible={showOwing}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowOwing(false)}
+      >
+        <View style={styles.overlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowOwing(false)}
+          />
+          <View style={styles.dialog}>
+            <View style={styles.dialogHeader}>
+              <Text style={styles.dialogTitle} numberOfLines={1}>
+                Who Owes You ({owing.length})
+              </Text>
+            </View>
+
+            <ScrollView
+              style={styles.dialogScroll}
+              contentContainerStyle={styles.dialogList}
+              showsVerticalScrollIndicator
+              persistentScrollbar
+            >
+              {owing.length === 0 ? (
+                <Text style={styles.emptyText}>Nobody owes you right now.</Text>
+              ) : (
+                owing.map((c, index) => (
+                  <OwingRow
+                    key={c.id}
+                    name={c.name}
+                    balance={c.balance}
+                    border={index < owing.length - 1}
+                  />
+                ))
+              )}
+            </ScrollView>
+
+            <Pressable
+              style={styles.closeButton}
+              onPress={() => setShowOwing(false)}
+            >
+              <Text style={styles.closeButtonText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -397,6 +552,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
+  viewAll: {
+    marginLeft: "auto",
+  },
+  viewAllText: {
+    color: Brand.link,
+    fontSize: 12,
+    fontWeight: "700",
+  },
   emptyText: {
     fontSize: 12,
     color: Brand.textMuted,
@@ -437,11 +600,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Brand.primary,
   },
-  moreText: {
-    fontSize: 12,
-    color: Brand.textMuted,
-    marginTop: Spacing.one,
-  },
   avatar: {
     width: 30,
     height: 30,
@@ -454,5 +612,71 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Brand.primary,
     fontSize: 13,
+  },
+  overlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.four,
+  },
+  dialog: {
+    width: "100%",
+    maxWidth: 360,
+    maxHeight: "80%",
+    backgroundColor: Brand.card,
+    borderRadius: 20,
+    padding: Spacing.four,
+    gap: Spacing.two,
+  },
+  dialogHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
+  dialogTitle: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: "700",
+    color: Brand.text,
+  },
+  closeX: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Brand.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closeXText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: Brand.text,
+  },
+  dialogScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+    maxHeight: 250, // about 5 rows, then the list scrolls
+    backgroundColor: Brand.inputBg,
+    borderRadius: 12,
+    marginTop: Spacing.one,
+  },
+  dialogList: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one,
+  },
+  closeButton: {
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: Brand.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: Spacing.two,
+  },
+  closeButtonText: {
+    color: Brand.primaryText,
+    fontWeight: "700",
+    fontSize: 14,
   },
 });
