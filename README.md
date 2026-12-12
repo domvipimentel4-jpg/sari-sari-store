@@ -156,10 +156,7 @@ The app saves each store's lists (products, sales, and credit customers) in a Su
 
 ## Known limitations
 
-- The PIN has only 4 digits and the app has no PIN recovery. This is fine for a class project but not for a real store.
 - Supabase free projects pause after about a week without use. Open the Supabase dashboard to restore the project if the app shows "Cloud offline".
-- The profile photo is resized to 256 px and saved inside the database, so it is small and low quality on purpose.
-- Sales History shows the total and time of each sale, but not which products were sold.
 
 ## License
 
