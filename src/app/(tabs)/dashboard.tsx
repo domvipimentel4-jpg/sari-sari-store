@@ -20,10 +20,18 @@ import {
   withMinimumLoading,
 } from "@/lib/loading";
 import { useCreditStore } from "@/store/useCreditStore";
-import { useInventoryStore } from "@/store/useInventoryStore";
+import { useInventoryStore, type Sale } from "@/store/useInventoryStore";
 
 const LOW_STOCK = 8;
 const PREVIEW_COUNT = 3; // rows shown on the card before "View all"
+
+// All the sales made on one day
+type DaySales = {
+  date: string; // the saved date text, for example "Fri Dec 11 2026"
+  label: string; // Today, Yesterday, or "Wed, Dec 9"
+  total: number;
+  sales: Sale[]; // newest first
+};
 
 // Turns a time like "6:00 AM" into minutes since midnight (360).
 // Returns null if the text can't be read.
@@ -54,6 +62,31 @@ function isStoreOpen(openTime: string, closeTime: string, now: Date): boolean {
 
   if (open < close) return current >= open && current < close;
   return current >= open || current < close;
+}
+
+// "Today", "Yesterday", or a short date for older days.
+// A sale's id is the time it was made, so it also gives us the date.
+function dayLabel(
+  date: string,
+  stamp: number,
+  today: string,
+  yesterday: string,
+) {
+  if (date === today) return "Today";
+  if (date === yesterday) return "Yesterday";
+  return new Date(stamp).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+// The time a sale was made, for example "2:15 PM"
+function saleTime(stamp: number) {
+  return new Date(stamp).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function Stat({
@@ -121,6 +154,58 @@ function OwingRow({
   );
 }
 
+// One day in the Sales History list (tap to see that day's sales)
+function DayRow({
+  label,
+  count,
+  total,
+  border,
+  onPress,
+}: {
+  label: string;
+  count: number;
+  total: number;
+  border: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={[styles.row, border && styles.rowBorder]}
+      onPress={onPress}
+    >
+      <View style={styles.dayInfo}>
+        <Text style={styles.dayLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text style={styles.daySub}>
+          {count} {count === 1 ? "sale" : "sales"}
+        </Text>
+      </View>
+      <Text style={styles.rowValueDanger}>{peso(total)}</Text>
+    </Pressable>
+  );
+}
+
+// One sale inside a day
+function SaleRow({
+  time,
+  amount,
+  border,
+}: {
+  time: string;
+  amount: number;
+  border: boolean;
+}) {
+  return (
+    <View style={[styles.row, border && styles.rowBorder]}>
+      <Text style={styles.rowName} numberOfLines={1}>
+        {time}
+      </Text>
+      <Text style={styles.rowValueDanger}>{peso(amount)}</Text>
+    </View>
+  );
+}
+
 export default function DashboardScreen() {
   // Shared state from Zustand: the same data the Inventory and Credit screens change
   const items = useInventoryStore((s) => s.items);
@@ -136,6 +221,10 @@ export default function DashboardScreen() {
   // "View all" popups
   const [showLow, setShowLow] = useState(false);
   const [showOwing, setShowOwing] = useState(false);
+
+  // Sales History popup: the list of days, or one day's sales
+  const [showHistory, setShowHistory] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   // Reload every time this screen opens, so the numbers are always current.
   // The first time, the loading screen stays for at least 5 seconds.
@@ -191,6 +280,51 @@ export default function DashboardScreen() {
   // Sales today (comes from the inventory store)
   const todaySales = sales.filter((s) => s.date === today);
   const salesToday = todaySales.reduce((sum, s) => sum + s.amount, 0);
+
+  // Sales history: group every sale by day, newest day first
+  const yesterdayDate = new Date(now);
+  yesterdayDate.setDate(now.getDate() - 1);
+  const yesterdayString = yesterdayDate.toDateString();
+
+  const salesByDay = new Map<string, Sale[]>();
+  for (const sale of sales) {
+    const list = salesByDay.get(sale.date);
+    if (list) list.push(sale);
+    else salesByDay.set(sale.date, [sale]);
+  }
+
+  const days: DaySales[] = Array.from(salesByDay.entries())
+    .map(([date, list]) => {
+      const newestFirst = [...list].sort((a, b) => b.id - a.id);
+      return {
+        date,
+        label: dayLabel(date, newestFirst[0].id, today, yesterdayString),
+        total: list.reduce((sum, s) => sum + s.amount, 0),
+        sales: newestFirst,
+      };
+    })
+    .sort((a, b) => b.sales[0].id - a.sales[0].id);
+
+  const daysPreview = days.slice(0, PREVIEW_COUNT);
+  const selectedDay = selectedDate
+    ? days.find((d) => d.date === selectedDate)
+    : undefined;
+
+  function openHistory(date: string | null) {
+    setSelectedDate(date);
+    setShowHistory(true);
+  }
+
+  function closeHistory() {
+    setShowHistory(false);
+    setSelectedDate(null);
+  }
+
+  // Back button on the phone: from one day, go back to the list of days
+  function handleHistoryBack() {
+    if (selectedDate) setSelectedDate(null);
+    else closeHistory();
+  }
 
   // Utang (comes from the credit store), biggest balance first
   const owing = customers
@@ -274,6 +408,39 @@ export default function DashboardScreen() {
           />
         </View>
 
+        {/* Sales History card: the latest days, full list opens in a popup */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Sales History</Text>
+            {days.length > 0 ? (
+              <Pressable
+                style={styles.viewAll}
+                onPress={() => openHistory(null)}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllText}>View all</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {days.length === 0 ? (
+            <Text style={styles.emptyText}>
+              No sales yet. Sell an item in Inventory to see it here.
+            </Text>
+          ) : (
+            daysPreview.map((d, index) => (
+              <DayRow
+                key={d.date}
+                label={d.label}
+                count={d.sales.length}
+                total={d.total}
+                border={index < daysPreview.length - 1}
+                onPress={() => openHistory(d.date)}
+              />
+            ))
+          )}
+        </View>
+
         {/* Low Stock card: preview only, full list opens in a popup */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
@@ -346,6 +513,100 @@ export default function DashboardScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Sales History: list of days, tap a day to see its sales */}
+      <Modal
+        visible={showHistory}
+        transparent
+        animationType="fade"
+        onRequestClose={handleHistoryBack}
+      >
+        <View style={styles.overlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeHistory} />
+          <View style={styles.dialog}>
+            {selectedDay ? (
+              <>
+                <View style={styles.dialogHeader}>
+                  <Text style={styles.dialogTitle} numberOfLines={1}>
+                    {selectedDay.label}
+                  </Text>
+                </View>
+                <Text style={styles.dialogSub}>
+                  {selectedDay.sales.length}{" "}
+                  {selectedDay.sales.length === 1 ? "sale" : "sales"} •{" "}
+                  {peso(selectedDay.total)}
+                </Text>
+
+                <ScrollView
+                  style={styles.dialogScroll}
+                  contentContainerStyle={styles.dialogList}
+                  showsVerticalScrollIndicator
+                  persistentScrollbar
+                >
+                  {selectedDay.sales.map((s, index) => (
+                    <SaleRow
+                      key={s.id}
+                      time={saleTime(s.id)}
+                      amount={s.amount}
+                      border={index < selectedDay.sales.length - 1}
+                    />
+                  ))}
+                </ScrollView>
+
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={styles.backButton}
+                    onPress={() => setSelectedDate(null)}
+                  >
+                    <Text style={styles.backButtonText}>Back</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.closeButtonHalf}
+                    onPress={closeHistory}
+                  >
+                    <Text style={styles.closeButtonText}>Close</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.dialogHeader}>
+                  <Text style={styles.dialogTitle} numberOfLines={1}>
+                    Sales History ({days.length}{" "}
+                    {days.length === 1 ? "day" : "days"})
+                  </Text>
+                </View>
+
+                <ScrollView
+                  style={styles.dialogScroll}
+                  contentContainerStyle={styles.dialogList}
+                  showsVerticalScrollIndicator
+                  persistentScrollbar
+                >
+                  {days.length === 0 ? (
+                    <Text style={styles.emptyText}>No sales yet.</Text>
+                  ) : (
+                    days.map((d, index) => (
+                      <DayRow
+                        key={d.date}
+                        label={d.label}
+                        count={d.sales.length}
+                        total={d.total}
+                        border={index < days.length - 1}
+                        onPress={() => setSelectedDate(d.date)}
+                      />
+                    ))
+                  )}
+                </ScrollView>
+
+                <Pressable style={styles.closeButton} onPress={closeHistory}>
+                  <Text style={styles.closeButtonText}>Close</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* Low Stock: full list (scrolls after 5 rows) */}
       <Modal
@@ -600,6 +861,19 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Brand.primary,
   },
+  dayInfo: {
+    flex: 1,
+  },
+  dayLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: Brand.text,
+  },
+  daySub: {
+    fontSize: 11,
+    color: Brand.textMuted,
+    marginTop: 2,
+  },
   avatar: {
     width: 30,
     height: 30,
@@ -641,6 +915,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Brand.text,
   },
+  dialogSub: {
+    fontSize: 13,
+    color: Brand.textMuted,
+  },
   closeX: {
     width: 32,
     height: 32,
@@ -678,5 +956,31 @@ const styles = StyleSheet.create({
     color: Brand.primaryText,
     fontWeight: "700",
     fontSize: 14,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: Spacing.two,
+    marginTop: Spacing.two,
+  },
+  backButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: Brand.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backButtonText: {
+    color: Brand.text,
+    fontWeight: "600",
+    fontSize: 14,
+  },
+  closeButtonHalf: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: Brand.primary,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });
